@@ -58,8 +58,9 @@ export const schema = createSchema({
       hello: String!
       departments: [Department!]!
       department(id: ID!): Department
-      products: [Product!]!
+      products(q: String, category: String): [Product!]!
       product(id: String!): Product
+      productCategories: [String!]!
     }
   `,
   resolvers: {
@@ -68,9 +69,35 @@ export const schema = createSchema({
       departments: () => departments,
       department: (_parent: unknown, args: { id: string }) =>
         departments.find((d) => d.id === args.id) ?? null,
-      products: () => products,
+      // Filter server-side: name is a case-insensitive substring match, category
+      // is an exact match. An empty/missing arg skips that filter; both combine
+      // with AND. In a real app this would be an indexed database query.
+      products: (
+        _parent: unknown,
+        args: { q?: string | null; category?: string | null },
+      ) => {
+        const query = (args.q ?? "").trim().toLowerCase();
+        const category = (args.category ?? "").trim();
+        return products.filter((p) => {
+          const matchesName =
+            query === "" ||
+            p.fullDisplayName.toLowerCase().includes(query);
+          const matchesCategory =
+            category === "" ||
+            (p.productCategory?.name ?? "Uncategorized") === category;
+          return matchesName && matchesCategory;
+        });
+      },
       product: (_parent: unknown, args: { id: string }) =>
         products.find((p) => p.id === args.id) ?? null,
+      // Distinct, sorted category names from the FULL catalog. The filtered
+      // `products` result can't supply these, so the dropdown needs its own source.
+      productCategories: () => {
+        const names = new Set(
+          products.map((p) => p.productCategory?.name ?? "Uncategorized"),
+        );
+        return Array.from(names).sort((a, b) => a.localeCompare(b));
+      },
     },
     Product: {
       productImageUrls: (product: { productImageUrls?: string[] | null }) =>
